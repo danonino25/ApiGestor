@@ -1,0 +1,199 @@
+# =====================================================================
+# Entorno DevOps local completo (reproducible con un solo comando):
+#   docker compose --env-file .env up -d --build
+#
+# Aplicacion : MariaDB + Backend (API) + Frontend (Thymeleaf)
+# Monitoreo  : Prometheus (metricas) + Alertmanager (alertas)
+#              + Blackbox Exporter (disponibilidad) + Grafana (tablero)
+# Logs       : Grafana Alloy (recolector) -> Loki (almacen de logs)
+# Trazas     : OpenTelemetry Java Agent -> Jaeger
+#
+# Requiere que los dos repositorios esten clonados lado a lado:
+#   admin-proyectos/Ejercicio5MyAPIGestor  (este repo)
+#   admin-proyectos/Ejercicio5Cliente
+# Las contrasenas se leen de devops/.env (NO se sube a Git; ver .env.example)
+# =====================================================================
+name: gestor-devops
+
+services:
+  # ------------------------- Base de datos -------------------------
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_DATABASE: dbgestor
+      MARIADB_USER: gestor
+      MARIADB_PASSWORD: ${LOCAL_DB_PASSWORD:?Define LOCAL_DB_PASSWORD en devops/.env}
+      MARIADB_ROOT_PASSWORD: ${LOCAL_DB_ROOT_PASSWORD:?Define LOCAL_DB_ROOT_PASSWORD en devops/.env}
+    volumes:
+      - db-data:/var/lib/mysql
+      - ./db/init:/docker-entrypoint-initdb.d:ro   # esquema + datos demo
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # -------- Descarga del agente OpenTelemetry (solo una vez) --------
+  otel-agent:
+    image: curlimages/curl:8.11.1
+    user: root
+    volumes:
+      - otel-agent:/otel
+    entrypoint: ["sh", "-c"]
+    command:
+      - >-
+        test -f /otel/opentelemetry-javaagent.jar ||
+        curl -fsSL -o /otel/opentelemetry-javaagent.jar
+        https://github.com/open-telemetry/opentelemetry-java-instrumentation/releases/download/v2.11.0/opentelemetry-javaagent.jar
+
+  # ------------------------- Backend (API) -------------------------
+  backend:
+    build:
+      context: ..
+    image: apigestor:local
+    depends_on:
+      db: { condition: service_healthy }
+      otel-agent: { condition: service_completed_successfully }
+    environment:
+      PORT: 8081
+      DATABASE_URL: jdbc:mariadb://db:3306/dbgestor
+      DB_USERNAME: gestor
+      DB_PASSWORD: ${LOCAL_DB_PASSWORD}
+      # Trazas distribuidas (solo en el entorno local)
+      JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: apigestor
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+    volumes:
+      - otel-agent:/otel:ro
+    ports:
+      - "8081:8081"
+    labels:
+      logging: "gestor"
+
+  # ------------------------ Frontend (UI) --------------------------
+  frontend:
+    build:
+      context: ../../Ejercicio5Cliente
+    image: gestorcliente:local
+    depends_on:
+      backend: { condition: service_started }
+      otel-agent: { condition: service_completed_successfully }
+    environment:
+      PORT: 8080
+      API_URL: http://backend:8081
+      JAVA_TOOL_OPTIONS: -javaagent:/otel/opentelemetry-javaagent.jar
+      OTEL_SERVICE_NAME: gestor-cliente
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_METRICS_EXPORTER: none
+      OTEL_LOGS_EXPORTER: none
+    volumes:
+      - otel-agent:/otel:ro
+    ports:
+      - "8082:8080"   # 8082 en el host para no chocar con Jenkins (8080)
+    labels:
+      logging: "gestor"
+
+  # --------------------------- Monitoreo ---------------------------
+  prometheus:
+    image: prom/prometheus:v3.1.0
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+      - --web.enable-remote-write-receiver   # recibe metricas de k6
+      - --enable-feature=native-histograms
+    volumes:
+      - ./monitoring/prometheus:/etc/prometheus:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "9090:9090"
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+    volumes:
+      - ./monitoring/alertmanager:/etc/alertmanager:ro
+    ports:
+      - "9093:9093"
+
+  blackbox:
+    image: prom/blackbox-exporter:v0.25.0
+    command:
+      - --config.file=/etc/blackbox/blackbox.yml
+    volumes:
+      - ./monitoring/blackbox:/etc/blackbox:ro
+    ports:
+      - "9115:9115"
+
+  loki:
+    image: grafana/loki:3.3.2
+    command: -config.file=/etc/loki/local-config.yaml
+    ports:
+      - "3100:3100"
+
+  alloy:
+    image: grafana/alloy:v1.5.1
+    command:
+      - run
+      - --server.http.listen-addr=0.0.0.0:12345
+      - /etc/alloy/config.alloy
+    volumes:
+      - ./monitoring/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    depends_on: [loki]
+    ports:
+      - "12345:12345"
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.64.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"   # interfaz web de trazas
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Define GRAFANA_ADMIN_PASSWORD en devops/.env}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/gestor-observabilidad.json
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on: [prometheus, loki, jaeger]
+    ports:
+      - "3000:3000"
+
+  # ------------- Prueba de carga (se ejecuta bajo demanda) -------------
+  #   docker compose --env-file .env run --rm k6
+  #   docker compose --env-file .env run --rm -e PERFIL=estres k6
+  k6:
+    image: grafana/k6:0.55.0
+    profiles: ["carga"]
+    command: run --out experimental-prometheus-rw /scripts/prueba-carga.js
+    environment:
+      PERFIL: ${PERFIL:-carga}
+      API_URL: ${K6_API_URL:-https://apigestor.onrender.com}
+      WEB_URL: ${K6_WEB_URL:-https://gestor-cliente-762y.onrender.com}
+      K6_USER: ${K6_USER:-}
+      K6_PASS: ${K6_PASS:-}
+      K6_PROMETHEUS_RW_SERVER_URL: http://prometheus:9090/api/v1/write
+      K6_PROMETHEUS_RW_TREND_STATS: p(95),p(99),avg,max
+      K6_WEB_DASHBOARD: "true"
+      K6_WEB_DASHBOARD_EXPORT: /reportes/reporte-k6.html
+    volumes:
+      - ./k6:/scripts:ro
+      - ./k6/reportes:/reportes
+    depends_on: [prometheus]
+
+volumes:
+  db-data:
+  otel-agent:
+  prometheus-data:
+  grafana-data:

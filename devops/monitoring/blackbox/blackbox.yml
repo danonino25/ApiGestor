@@ -1,0 +1,10 @@
+# Blackbox Exporter: sondea las URLs desde fuera, como lo haria un usuario.
+modules:
+  http_2xx:
+    prober: http
+    timeout: 20s          # Render (plan gratuito) puede tardar al despertar
+    http:
+      valid_status_codes: [200]
+      method: GET
+      follow_redirects: true
+      preferred_ip_protocol: ip4

@@ -1,0 +1,10 @@
+# Copia como terraform.tfvars y ajusta (no contiene secretos).
+aiven_project      = "mi-proyecto-aiven"
+mysql_service_name = "mysql-gestor"
+aiven_cloud        = "do-nyc"
+aiven_plan         = "free-1-5gb"
+
+# Para adoptar lo que ya esta desplegado (solo la primera vez):
+import_existing_mysql      = true
+render_backend_service_id  = "srv-xxxxxxxxxxxxxxxxxxxx"
+render_frontend_service_id = "srv-yyyyyyyyyyyyyyyyyyyy"

@@ -1,0 +1,71 @@
+# Reglas de alerta: Prometheus las evalua cada 15 s y las envia a Alertmanager.
+groups:
+  - name: disponibilidad
+    rules:
+      - alert: ServicioCaido
+        expr: probe_success == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "Servicio no disponible: {{ $labels.instance }}"
+          description: "El sondeo HTTP a {{ $labels.instance }} ({{ $labels.env }}) falla desde hace mas de 1 minuto."
+
+      - alert: MetricasNoDisponibles
+        expr: up{job=~"apigestor.*|gestor-cliente.*"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Prometheus no puede leer metricas de {{ $labels.job }}"
+          description: "El endpoint /actuator/prometheus de {{ $labels.instance }} no responde."
+
+  - name: aplicacion
+    rules:
+      - alert: TasaDeErroresAlta
+        expr: |
+          sum by (application, env) (rate(http_server_requests_seconds_count{status=~"5..", uri!~"/actuator.*"}[5m]))
+            /
+          sum by (application, env) (rate(http_server_requests_seconds_count{uri!~"/actuator.*"}[5m]))
+            > 0.05
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Mas del 5% de errores 5xx en {{ $labels.application }} ({{ $labels.env }})"
+          description: "Tasa de error actual: {{ $value | humanizePercentage }}"
+
+      - alert: LatenciaP95Alta
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, application, env) (rate(http_server_requests_seconds_bucket{uri!~"/actuator.*"}[5m]))
+          ) > 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Latencia p95 mayor a 1 s en {{ $labels.application }} ({{ $labels.env }})"
+          description: "p95 actual: {{ $value | humanizeDuration }}"
+
+  - name: recursos
+    rules:
+      - alert: MemoriaHeapAlta
+        expr: |
+          sum by (application, env) (jvm_memory_used_bytes{area="heap"})
+            /
+          sum by (application, env) (jvm_memory_max_bytes{area="heap"} > 0)
+            > 0.85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Heap de la JVM por encima del 85% en {{ $labels.application }} ({{ $labels.env }})"
+
+      - alert: CPUAlta
+        expr: process_cpu_usage > 0.80
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU del proceso por encima del 80% en {{ $labels.application }} ({{ $labels.env }})"
+
+      - alert: PoolBDSaturado
+        expr: hikaricp_connections_pending > 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "Hay peticiones esperando conexion a la BD en {{ $labels.application }} ({{ $labels.env }})"

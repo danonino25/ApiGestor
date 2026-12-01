@@ -5,6 +5,8 @@ import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
+
 @Entity
 public class Usuario {
 	
@@ -13,6 +15,8 @@ public class Usuario {
 	private Integer id_usuario;
 	private String nombre;
 	private String correo_electronico;
+	// Seguridad: la contrasena se recibe (registro/login) pero nunca se devuelve en el JSON
+	@JsonProperty(access = JsonProperty.Access.WRITE_ONLY)
 	private String contrasena;
 	private String rol;
 	private String imagen_usuario;

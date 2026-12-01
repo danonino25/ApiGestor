@@ -1,0 +1,81 @@
+# Prometheus: recolecta (scrape) metricas de los servicios locales y de la nube.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+rule_files:
+  - /etc/prometheus/alert.rules.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]
+
+  # ---------------- Aplicaciones en el entorno LOCAL ----------------
+  - job_name: apigestor
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["backend:8081"]
+        labels: { env: local, servicio: backend }
+
+  - job_name: gestor-cliente
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["frontend:8080"]
+        labels: { env: local, servicio: frontend }
+
+  # ---------------- Aplicaciones en la NUBE (Render) ----------------
+  - job_name: apigestor-cloud
+    scheme: https
+    authorization:
+      type: Bearer
+      # Generado por Terraform: terraform output -raw metrics_token > secrets/metrics_token
+      credentials_file: /etc/prometheus/secrets/metrics_token
+    scrape_interval: 30s
+    scrape_timeout: 20s
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["apigestor.onrender.com"]
+        labels: { env: cloud, servicio: backend }
+
+  - job_name: gestor-cliente-cloud
+    scheme: https
+    authorization:
+      type: Bearer
+      # Generado por Terraform: terraform output -raw metrics_token > secrets/metrics_token
+      credentials_file: /etc/prometheus/secrets/metrics_token
+    scrape_interval: 30s
+    scrape_timeout: 20s
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["gestor-cliente-762y.onrender.com"]
+        labels: { env: cloud, servicio: frontend }
+
+  # ------- Disponibilidad (sondeo externo con Blackbox Exporter) -------
+  - job_name: disponibilidad
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    scrape_interval: 30s
+    scrape_timeout: 25s
+    static_configs:
+      - targets:
+          - http://backend:8081/actuator/health
+          - http://frontend:8080/login
+        labels: { env: local }
+      - targets:
+          - https://apigestor.onrender.com/actuator/health
+          - https://gestor-cliente-762y.onrender.com/login
+        labels: { env: cloud }
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

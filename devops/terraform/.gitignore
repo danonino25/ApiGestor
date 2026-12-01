@@ -1,0 +1,7 @@
+# El estado contiene datos sensibles (contrasena de la BD): nunca se versiona
+*.tfstate
+*.tfstate.*
+.terraform/
+terraform.tfvars
+*.tfplan
+crash.log

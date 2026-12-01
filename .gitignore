@@ -6,3 +6,7 @@ target/
 .settings/
 .project
 .classpath
+
+# Secretos locales del monitoreo
+devops/monitoring/prometheus/secrets/
+devops/k6/reportes/*.json
