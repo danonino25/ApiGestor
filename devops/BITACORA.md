@@ -1,0 +1,18 @@
+# Bitácora de incidencias
+
+Formato: problema → evidencia → diagnóstico → corrección → nueva ejecución → resultado.
+
+| # | Fecha | Problema | Evidencia | Diagnóstico | Corrección | Resultado |
+|---|---|---|---|---|---|---|
+| 1 | 2026-11-23 | El primer `docker build` del Backend falló | `DependencyResolutionException` en `mvn package` | Fallo de red al descargar dependencias de Maven | Reintento; la capa de `dependency:go-offline` quedó en caché | Imagen de 116 MB construida |
+| 2 | 2026-11-23 | La importación a Aiven podía fallar | Aiven tiene `sql_require_primary_key=ON` | La tabla `hibernate_sequence` no tenía llave primaria | Se agregó `PRIMARY KEY (next_val)` al script | Importación correcta (probada con MySQL 8 estricto) |
+| 3 | 2026-11-23 | Login en la nube con error 500 | `POST /getUsuarioLogin` → 500 | Usuario registrado dos veces; la consulta esperaba un único resultado (`Optional`) | `ORDER BY id_usuario LIMIT 1` en la consulta nativa | Login 200 |
+| 4 | 2026-11-23 | Login desde el Frontend con error 502 | `POST /verificarLogin` → 502 solo en Render | El Frontend reenviaba las cabeceras HTTP del Backend (`Transfer-Encoding`) y el proxy de Render las rechazaba | Devolver solo cuerpo y estado: `ResponseEntity.status(...).body(...)` | Login 200 |
+| 5 | 2026-11-24 | Error 500 al editar tareas | `POST /saveTarea` → 500 | El formulario envía fecha vacía `""`; MySQL estricto (Aiven) la rechaza, MariaDB local no | Los *setters* convierten fecha vacía en `NULL` | Edición de tareas OK |
+| 6 | 2026-12-01 | Prueba unitaria del Frontend fallando sin que nadie lo notara | `ClienteControllerTest` → `NullPointerException` | La prueba no simulaba `postForEntity(..., Usuario.class)`; Jenkins usaba `-Dmaven.test.failure.ignore=true` y ocultaba el fallo | Se agregó la simulación y se quitó `failure.ignore` del pipeline | 8/8 pruebas OK, el pipeline ahora sí se detiene si una prueba falla |
+| 7 | 2026-12-01 | Semgrep local no ejecutaba | `executing pysemgrep failed` | Instalación de Semgrep rota con Python 3.14 | El pipeline usa la imagen oficial `semgrep/semgrep:1.99.0` en Docker | Escaneo reproducible, independiente de la PC |
+| 8 | 2026-12-01 | Hallazgo SAST: Actuator expone endpoints sensibles | Semgrep `spring-actuator-dangerous-endpoints-enabled` (WARNING) | `/actuator/prometheus` quedaba público en internet | Filtro `MetricsTokenFilter`: exige `Bearer <METRICS_TOKEN>` (Terraform genera el token); `show-details=never` | Mitigado y documentado con `nosemgrep` justificado; 0 hallazgos |
+| 9 | 2026-12-01 | Exposición de contraseñas | `POST /buscarUsuarios` devolvía la contraseña de todos los usuarios; el navegador la guardaba en `localStorage` | La entidad `Usuario` serializaba el campo `contrasena` | `@JsonProperty(access = WRITE_ONLY)`: se recibe pero nunca se devuelve | JSON sin contraseña; login y registro siguen funcionando |
+| 10 | 2026-12-01 | Token de SonarQube en texto plano | Script del job de Jenkins con `-Dsonar.login=squ_...` | Secreto escrito en la configuración del job | `Jenkinsfile` versionado con `withCredentials` (credencial `sonar-token`) | Ningún secreto en el código ni en el job |
+| 11 | 2026-12-01 | El agente de OpenTelemetry no se descargaba | Contenedor `otel-agent` con `Exited (127)` | El bloque YAML `>` partía el comando de `curl` en varias líneas | `entrypoint: ["sh","-c"]` con el comando en una sola cadena | Trazas Frontend → Backend → BD visibles en Jaeger |
+| 12 | 2026-12-01 | El panel de alertas de Grafana salía vacío | Panel `alertlist` sin datos aunque `ServicioCaido` estaba `firing` en Prometheus | Ese panel solo muestra alertas administradas por Grafana | Tabla con la consulta `ALERTS{alertstate=~"firing\|pending"}` | Las alertas de Prometheus se ven en el tablero |

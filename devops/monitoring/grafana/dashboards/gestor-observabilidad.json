@@ -897,30 +897,42 @@
     },
     {
       "id": 24,
-      "title": "Alertas activas",
-      "type": "alertlist",
-      "description": "",
+      "title": "Alertas activas (Prometheus)",
+      "type": "table",
+      "description": "Reglas de alert.rules.yml que estan disparadas (firing) o por dispararse (pending).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
       "gridPos": {
         "h": 10,
         "w": 8,
         "x": 0,
         "y": 49
       },
+      "targets": [
+        {
+          "expr": "ALERTS{alertstate=~\"firing|pending\"}",
+          "legendFormat": "",
+          "format": "table",
+          "instant": true,
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
       "fieldConfig": {
-        "defaults": {},
+        "defaults": {
+          "custom": {
+            "align": "auto"
+          }
+        },
         "overrides": []
       },
       "options": {
-        "viewMode": "list",
-        "alertInstanceLabelFilter": "",
-        "stateFilter": {
-          "firing": true,
-          "pending": true,
-          "normal": false
-        },
-        "maxItems": 20,
-        "sortOrder": 1,
-        "groupMode": "default"
+        "showHeader": true
       }
     },
     {
