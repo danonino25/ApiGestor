@@ -116,23 +116,42 @@ pipeline {
         stage('Despliegue en Render') {
             when { expression { params.DESPLEGAR } }
             steps {
-                withCredentials([string(credentialsId: 'render-deploy-hook-api', variable: 'DEPLOY_HOOK')]) {
-                    powershell 'Invoke-RestMethod -Method Post -Uri $env:DEPLOY_HOOK | Out-Null; Write-Host "Despliegue solicitado a Render"'
+                script {
+                    // Si Render ya sirve este commit (auto-deploy al hacer push), no se
+                    // dispara un segundo despliegue que reiniciaria el servicio a mitad
+                    // de las pruebas de humo.
+                    def yaDesplegado = powershell(returnStatus: true, script: '''
+                        $commit = (git rev-parse HEAD).Trim()
+                        try { $nube = (Invoke-RestMethod "$env:PUBLIC_URL/actuator/info" -TimeoutSec 90).app.commit } catch { $nube = $null }
+                        Write-Host "Commit en la nube: $nube | commit del pipeline: $commit"
+                        if ($nube -eq $commit) { exit 0 } else { exit 1 }
+                    ''') == 0
+                    if (yaDesplegado) {
+                        echo 'Render ya sirve este commit: no se lanza otro despliegue.'
+                    } else {
+                        withCredentials([string(credentialsId: 'render-deploy-hook-api', variable: 'DEPLOY_HOOK')]) {
+                            powershell 'Invoke-RestMethod -Method Post -Uri $env:DEPLOY_HOOK | Out-Null; Write-Host "Despliegue solicitado a Render"'
+                        }
+                    }
                 }
-                // Espera a que la nube sirva exactamente este commit
+                // Espera a que la nube sirva exactamente este commit y quede estable
                 powershell '''
                     $commit = (git rev-parse HEAD).Trim()
                     $limite = (Get-Date).AddMinutes(20)
                     do {
-                        Start-Sleep -Seconds 20
                         try { $info = Invoke-RestMethod "$env:PUBLIC_URL/actuator/info" -TimeoutSec 90 } catch { $info = $null }
                         $nube = $info.app.commit
                         Write-Host "Commit en la nube: $nube | esperado: $commit"
+                        if ($nube -ne $commit) { Start-Sleep -Seconds 20 }
                     } until ($nube -eq $commit -or (Get-Date) -gt $limite)
                     if ($nube -ne $commit) { throw "La version $commit no quedo desplegada en 20 minutos" }
-                    $h = Invoke-RestMethod "$env:PUBLIC_URL/actuator/health" -TimeoutSec 90
-                    Write-Host "Health: $($h.status)"
-                    if ($h.status -ne "UP") { throw "El servicio no esta saludable" }
+                    # Estabilidad: 3 verificaciones de salud seguidas, con 10 s entre cada una
+                    for ($i = 1; $i -le 3; $i++) {
+                        $h = Invoke-RestMethod "$env:PUBLIC_URL/actuator/health" -TimeoutSec 90
+                        Write-Host "Health ($i/3): $($h.status)"
+                        if ($h.status -ne "UP") { throw "El servicio no esta saludable" }
+                        if ($i -lt 3) { Start-Sleep -Seconds 10 }
+                    }
                 '''
             }
         }

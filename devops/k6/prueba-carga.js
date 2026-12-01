@@ -57,15 +57,28 @@ const perfiles = {
   },
 };
 
-export const options = {
-  scenarios: { [PERFIL]: perfiles[PERFIL] },
-  // Criterios de aceptacion (si no se cumplen, k6 termina con error)
-  thresholds: {
+// Criterios de aceptacion (si no se cumplen, k6 termina con error).
+// - humo: verifica que TODO FUNCIONE tras un despliegue (sin errores); la
+//   latencia solo se acota de forma amplia porque el servicio acaba de
+//   arrancar (JVM sin calentar, conexiones TLS nuevas).
+// - carga / estres: ademas exigen el objetivo de rendimiento (SLO).
+const umbrales = {
+  humo: {
+    http_req_failed: ['rate<0.01'],
+    checks: ['rate>0.99'],
+    http_req_duration: ['p(95)<5000'],
+  },
+  rendimiento: {
     http_req_failed: ['rate<0.01'],                 // menos de 1% de errores
     http_req_duration: ['p(95)<1500', 'p(99)<3000'], // latencia aceptable
     checks: ['rate>0.99'],
     t_listar_proyectos: ['p(95)<1500'],
   },
+};
+
+export const options = {
+  scenarios: { [PERFIL]: perfiles[PERFIL] },
+  thresholds: PERFIL === 'humo' ? umbrales.humo : umbrales.rendimiento,
   summaryTrendStats: ['avg', 'min', 'med', 'p(90)', 'p(95)', 'p(99)', 'max'],
   userAgent: 'k6-prueba-carga-gestor/1.0',
 };
