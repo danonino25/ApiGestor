@@ -78,17 +78,16 @@ docker compose --env-file .env up -d --build
 
 ## 3. Infraestructura en la nube con Terraform
 
-Las credenciales van **solo** como variables de entorno (nunca en archivos):
+Las credenciales van **solo** en memoria: el script `tf.ps1` las pide con entrada oculta
+(o las toma de `RENDER_API_KEY`, `RENDER_OWNER_ID` y `AIVEN_TOKEN`) y ejecuta Terraform en Docker.
 
 ```powershell
-$env:RENDER_API_KEY  = "<API key de Render: Account Settings > API Keys>"
-$env:RENDER_OWNER_ID = "<ID del workspace de Render: tea-... o usr-...>"
-$env:AIVEN_TOKEN     = "<token de Aiven: User profile > Tokens>"
-cd devops\terraform
+cd devops	erraform
 copy terraform.tfvars.example terraform.tfvars   # proyecto, servicio e IDs (no son secretos)
-docker run --rm -it -v "${PWD}:/w" -w /w -e RENDER_API_KEY -e RENDER_OWNER_ID -e AIVEN_TOKEN hashicorp/terraform:1.10 init
-docker run --rm -it -v "${PWD}:/w" -w /w -e RENDER_API_KEY -e RENDER_OWNER_ID -e AIVEN_TOKEN hashicorp/terraform:1.10 plan
-docker run --rm -it -v "${PWD}:/w" -w /w -e RENDER_API_KEY -e RENDER_OWNER_ID -e AIVEN_TOKEN hashicorp/terraform:1.10 apply
+.	f.ps1 init
+.	f.ps1 plan
+.	f.ps1 apply
+.	f.ps1 token     # guarda el token de metricas para Prometheus
 ```
 
 - **Recursos que ya existían:** `imports.tf` los adopta sin recrearlos (`import_existing_mysql`,
@@ -97,12 +96,6 @@ docker run --rm -it -v "${PWD}:/w" -w /w -e RENDER_API_KEY -e RENDER_OWNER_ID -e
 - Terraform construye la cadena JDBC con los datos de Aiven, genera el token de métricas
   y pasa la URL del Backend al Frontend: **ningún secreto se escribe en el código**.
 - El estado (`terraform.tfstate`) contiene secretos y está en `.gitignore`.
-
-Token para que Prometheus lea las métricas de la nube:
-
-```powershell
-docker run --rm -v "${PWD}:/w" -w /w hashicorp/terraform:1.10 output -raw metrics_token | Out-File -NoNewline -Encoding ascii ..\monitoring\prometheus\secrets\metrics_token
-```
 
 ## 4. Prueba de carga (k6)
 
