@@ -106,6 +106,8 @@ pipeline {
                     bat 'docker run --rm -v "%CD%:/w" -w /w hashicorp/terraform:1.10 validate -no-color'
                 }
                 dir('devops/monitoring/prometheus') {
+                    // El token real no se versiona (.gitignore); para validar la sintaxis basta un archivo vacio
+                    bat 'if not exist secrets mkdir secrets & if not exist secrets\\metrics_token type nul > secrets\\metrics_token'
                     bat 'docker run --rm --entrypoint promtool -v "%CD%:/etc/prometheus" prom/prometheus:v3.1.0 check config /etc/prometheus/prometheus.yml'
                 }
             }

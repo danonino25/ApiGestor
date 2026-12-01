@@ -64,6 +64,7 @@ admin-proyectos/
 ```powershell
 cd Ejercicio5MyAPIGestor\devops
 copy .env.example .env      # y define tus contraseñas locales
+mkdir monitoring\prometheus\secrets -Force; New-Item monitoring\prometheus\secrets\metrics_token -Force   # vacio hasta `tf.ps1 token`
 docker compose --env-file .env up -d --build
 ```
 
