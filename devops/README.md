@@ -1,7 +1,7 @@
 # Circuito DevOps + IaC — Gestor de Proyectos
 
 Este directorio contiene todo lo necesario para **aprovisionar, desplegar, monitorear y
-probar el rendimiento** del Gestor de Proyectos. Todo está versionado y es reproducible.
+probar el rendimiento** del Gestor de Proyectos. Todo es reproducible a partir de este repositorio.
 
 | Carpeta | Qué contiene | Herramienta |
 |---|---|---|
@@ -83,12 +83,13 @@ Las credenciales van **solo** en memoria: el script `tf.ps1` las pide con entrad
 (o las toma de `RENDER_API_KEY`, `RENDER_OWNER_ID` y `AIVEN_TOKEN`) y ejecuta Terraform en Docker.
 
 ```powershell
-cd devops	erraform
+cd devops\terraform
 copy terraform.tfvars.example terraform.tfvars   # proyecto, servicio e IDs (no son secretos)
-.	f.ps1 init
-.	f.ps1 plan
-.	f.ps1 apply
-.	f.ps1 token     # guarda el token de metricas para Prometheus
+.\tf.ps1 init
+.\tf.ps1 plan
+.\tf.ps1 apply
+.\tf.ps1 token          # guarda el token de metricas para Prometheus
+.\render-redeploy.ps1   # Render aplica variables nuevas solo al redesplegar
 ```
 
 - **Recursos que ya existían:** `imports.tf` los adopta sin recrearlos (`import_existing_mysql`,
@@ -96,6 +97,10 @@ copy terraform.tfvars.example terraform.tfvars   # proyecto, servicio e IDs (no 
 - **Cuenta nueva:** deja esas variables vacías y `apply` crea BD + Backend + Frontend desde cero.
 - Terraform construye la cadena JDBC con los datos de Aiven, genera el token de métricas
   y pasa la URL del Backend al Frontend: **ningún secreto se escribe en el código**.
+- `METRICS_TOKEN` y `DB_POOL_SIZE` se definen en el Environment Group `gestor-observabilidad`,
+  vinculado a ambos servicios. Render aplica los cambios de variables al redesplegar
+  (`render-redeploy.ps1`).
+- El auto-deploy está desactivado: Jenkins despliega con los Deploy Hooks después de pasar las pruebas.
 - El estado (`terraform.tfstate`) contiene secretos y está en `.gitignore`.
 
 ## 4. Prueba de carga (k6)
@@ -106,6 +111,5 @@ docker compose --env-file .env run --rm k6                      # perfil "carga"
 docker compose --env-file .env run --rm -e PERFIL=estres k6     # estrés acotado (40 VUs máx.)
 ```
 
-Resultados: consola, `k6/reportes/reporte-k6.html`, `k6/reportes/resumen-*.json|txt` y la
-fila **Prueba de carga (k6)** del tablero de Grafana.
-Solo se ejecuta contra servicios propios, con límites de usuarios y duración.
+El script muestra el resumen en consola y guarda los reportes en `k6/reportes/`
+(carpeta ignorada por Git). Solo se ejecuta contra servicios propios, con límites de usuarios y duración.
