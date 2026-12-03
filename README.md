@@ -45,8 +45,6 @@ API REST desarrollada en **Java 21** con **Spring Boot 3.2.5** para la administr
 
 # Circuito DevOps + IaC — Gestor de Proyectos
 
-Este directorio contiene todo lo necesario para **aprovisionar, desplegar, monitorear y
-probar el rendimiento** del Gestor de Proyectos. Todo es reproducible a partir de este repositorio.
 
 | Carpeta | Qué contiene | Herramienta |
 |---|---|---|
